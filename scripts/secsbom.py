@@ -454,10 +454,38 @@ def cmd_classify(a):
         m = FIX_RE.search(line)
         if m and cur is not None:
             cur["fixed"].add(m.group(1).strip())
-    return classify_report(name, pkgs, out)
+    # 정식 저장소 확인용 — 레지스트리 · 이 PC 이미지일 때만(sbom:// · archive:// 는 돌릴 컨테이너가 없다)
+    img = a.image.split("://", 1)[1] if a.image.startswith(("registry://", "local://")) else (
+        None if "://" in a.image else a.image)
+    return classify_report(name, pkgs, out, image=img)
 
 
-def classify_report(name, pkgs, out):
+OS_TYPES = ("deb", "apk", "rpm")
+
+
+def os_upgradable(image):
+    """이미지의 **정식 저장소**에서 지금 올릴 수 있는 OS 꾸러미의 소스 이름들. 못 보면 None.
+
+    ⚠ 스캐너의 "고친 판" 은 배포판 개발 줄기(alpine edge · debian sid)에만 있을 때가 있다 — 2026-12 실제로
+      busybox · musl 이 그랬다(edge 1.38.0-r9 · 3.24 는 아직 1.37.0-r32). 그 판은 다시 구워도 안 들어온다.
+    """
+    script = (
+        "if command -v apk >/dev/null 2>&1; then apk update -q >/dev/null 2>&1; "
+        "apk list -u 2>/dev/null | sed -n 's/.*{\\(.*\\)}.*/\\1/p'; "
+        "elif command -v apt-get >/dev/null 2>&1; then apt-get update -qq >/dev/null 2>&1; "
+        "for b in $(apt list --upgradable 2>/dev/null | sed -n 's#/.*##p'); do "
+        "dpkg-query -W -f='${source:Package}\\n' \"$b\" 2>/dev/null; done; "
+        "else echo __unknown__; fi")
+    p = run(["docker", "run", "--rm", "--user", "0", "--entrypoint", "sh", image, "-c", script], timeout=1800)
+    if p.returncode or "__unknown__" in p.stdout:
+        return None
+    return {l.strip() for l in p.stdout.splitlines() if l.strip()}
+
+
+def classify_report(name, pkgs, out, image=None):
+    avail = None
+    if image and any(k[0] in OS_TYPES for k in pkgs):
+        avail = os_upgradable(image)
     rows = []
     for (typ, pn, pv), d in pkgs.items():
         n = d["C"] + d["H"] + d["M"] + d["L"]
@@ -467,14 +495,18 @@ def classify_report(name, pkgs, out):
         nf = [x for x in fx if x != "not fixed"]
         verdict = "올림: " + max(nf, key=_vkey) if nf and "not fixed" not in fx else (
             "일부 올림: " + max(nf, key=_vkey) if nf else "not fixed")
+        if nf and typ in OS_TYPES and avail is not None and pn not in avail:
+            verdict += " — ⚠ 이 이미지의 정식 저장소에는 아직 없음(개발 줄기에만) → 다시 구워도 안 걷힘"
         rows.append((typ, pn, pv, d["C"], d["H"], d["M"], d["L"], verdict))
     rows.sort(key=lambda r: (r[7] == "not fixed", r[0], -(r[3] * 1000 + r[4] * 100 + r[5] * 10 + r[6])))
     lines = ["# 취약 꾸러미 — %s (%s)" % (name, date.today().isoformat()), "",
              "| 종류 | 꾸러미 | 판 | 치명 | 고 | 중 | 낮음 | 조치 |", "|---|---|---|---:|---:|---:|---:|---|"]
     lines += ["| %s | %s | %s | %d | %d | %d | %d | %s |" % r for r in rows]
-    up = [r for r in rows if r[7] != "not fixed"]
-    lines += ["", "- 올릴 수 있는 것 %d개(%d건) · 고친 판 없음 %d개(%d건)" % (
+    up = [r for r in rows if r[7] != "not fixed" and "⚠" not in r[7]]
+    lines += ["", "- 올릴 수 있는 것 %d개(%d건) · 고친 판 없음(정식 저장소 기준) %d개(%d건)" % (
         len(up), sum(sum(r[3:7]) for r in up), len(rows) - len(up), sum(sum(r[3:7]) for r in rows if r not in up)),
+        ("- OS 꾸러미 정식 저장소 확인: %s" % ("했음(이미지 안 apk/apt)" if avail is not None else "못 함 — 이미지 안에서 apk policy / apt-cache policy 로 직접 본다"))
+        if any(r[0] in OS_TYPES for r in rows) else "",
         "- 올림은 **고친 가장 작은 판**으로(큰 판 건너뛰기 금지 · references/image-fix.md) · not fixed 는 빼도 되는지 → 안 되면 발현 조건 문서"]
     md = os.path.join(out, name + ".classify.md")
     io.open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")

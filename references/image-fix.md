@@ -7,7 +7,7 @@
 1. `measure` 조치 전(설치 · 납품된 판, 오늘 DB) → 이미지마다 `classify`.
 2. 언어 꾸러미는 **고친 가장 작은 판**으로 올린다(아래 표). 메이저를 건너뛰는 일괄 올림은 하지 않는다.
    CVE 가 여럿 걸린 꾸러미는 고친 판 중 가장 큰 것까지 올려야 다 걷힌다 — classify 의 "올림" 값이 그것이다.
-3. OS 꾸러미: 고친 판이 있으면 Dockerfile 에 꾸러미 올림 한 줄. 소스가 없는 납품판 이미지는 그 위에 올림 한 겹만 얹는다
+3. OS 꾸러미: 고친 판이 **그 이미지의 정식 저장소에** 있으면(classify 가 확인 — "⚠ 정식 저장소에는 아직 없음" 이면 not fixed 로 본다) Dockerfile 에 꾸러미 올림 한 줄. 소스가 없는 납품판 이미지는 그 위에 올림 한 겹만 얹는다
    (`examples/patch-layer.Dockerfile`). not fixed 는 빼거나(아래), 남기고 발현 조건 문서로.
 4. 이 PC 에서 굽고 → `measure local://…` → 기동 확인(health · import · 포트 듣기) → 커밋 → (승인) push → CI →
    그 태그를 `measure` → `compare`.
