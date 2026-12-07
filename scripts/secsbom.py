@@ -117,6 +117,24 @@ def run(cmd, timeout=3600, check=False, env=None):
     return p
 
 
+def utf8_env():
+    """semgrep · bandit 은 Windows 에서 결과 JSON 을 로캘(cp949)로 쓴다 — 한글 코드 조각이 있으면 utf-8 로 못 읽는다."""
+    e = dict(os.environ)
+    e["PYTHONUTF8"] = "1"
+    e["PYTHONIOENCODING"] = "utf-8"
+    return e
+
+
+def load_json(path):
+    raw = open(path, "rb").read()
+    for enc in ("utf-8", "cp949", "latin-1"):
+        try:
+            return json.loads(raw.decode(enc))
+        except (UnicodeDecodeError, ValueError):
+            continue
+    sys.exit("JSON 을 못 읽음: %s" % path)
+
+
 def tool(name):
     """venv 의 것을 먼저, 없으면 PATH 의 것."""
     for ext in ("", ".exe"):
@@ -169,7 +187,9 @@ def cmd_sast(a):
     repo = os.path.abspath(a.repo)
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
-    excl = ",".join(os.path.join(repo, x) for x in a.exclude)
+    # bandit -x 는 경로 fnmatch — 폴더 이름은 어느 깊이든, 파일 패턴(test_*.py)도 어느 깊이든 걸리게
+    excl = ",".join(("*/%s" % x) if any(c in x for c in "*?") or x.endswith(".py") else ("*/%s/*" % x)
+                    for x in a.exclude)
     langs = detect_langs(repo, a.exclude)
     packs = a.packs or packs_for(langs)
     print("언어: %s" % (" · ".join("%s %d" % kv for kv in sorted(langs.items(), key=lambda x: -x[1])) or "못 찾음"))
@@ -183,8 +203,8 @@ def cmd_sast(a):
     if b:
         bj = os.path.join(out, "bandit.json")
         print("bandit …")
-        run([b, "-r", repo, "-x", excl, "-f", "json", "-o", bj, "-q"], timeout=7200)
-        bd = json.load(io.open(bj, encoding="utf-8"))
+        run([b, "-r", repo, "-x", excl, "-f", "json", "-o", bj, "-q"], timeout=7200, env=utf8_env())
+        bd = load_json(bj)
     sj = os.path.join(out, "semgrep.json")
     print("semgrep …(규칙 묶음 %s)" % " ".join(packs))
     cfg = []
@@ -193,8 +213,8 @@ def cmd_sast(a):
     env_cmd = [s, "scan", "--json", "--metrics", "off", "--quiet", "-o", sj] + cfg
     for x in a.exclude:
         env_cmd += ["--exclude", x]
-    run(env_cmd + [repo], timeout=7200)
-    sd = json.load(io.open(sj, encoding="utf-8"))
+    run(env_cmd + [repo], timeout=7200, env=utf8_env())
+    sd = load_json(sj)
     bres = bd.get("results", [])
     sres = sd.get("results", [])
     bsev = defaultdict(int)
@@ -685,7 +705,8 @@ def main():
     p = sp.add_parser("sast")
     p.add_argument("repo")
     p.add_argument("--out", required=True)
-    p.add_argument("--exclude", nargs="*", default=["tests", "test", "node_modules", ".venv", "dist", "build"])
+    p.add_argument("--exclude", nargs="*", default=["tests", "test", "node_modules", ".venv", "dist", "build",
+                                                   "test_*.py", "*_test.py", "conftest.py"])
     p.add_argument("--packs", nargs="*", help="semgrep 규칙 묶음을 직접 준다(기본: 언어를 보고 고름 + p/secrets p/owasp-top-ten)")
     p = sp.add_parser("measure")
     p.add_argument("images", nargs="+")

@@ -10,6 +10,10 @@
 | 숫자가 오히려 늘었다 | 그 사이 DB 에 새 CVE. 같은 날 전 · 후를 다시 잰다. 다른 날 숫자와 섞지 않는다 |
 | 요약줄 대신 꾸러미 한 줄을 전체로 읽었다 | quickview 의 `Target` 줄만 읽는다(꾸러미 줄도 `0C 2H …` 모양) |
 | 결과 문서가 "아직 남았다" 고 적혀 있는데 이미 고쳤다 | 남은 수를 글로 박지 말고 뽑는 순간에 세어 적는다(`sbom` 의 INDEX.md 가 그렇게 한다) |
+| Windows 에서 semgrep · bandit 결과 JSON 을 못 읽는다(UnicodeDecodeError) | 로캘(cp949)로 쓴다 — `secsbom.py` 가 `PYTHONUTF8=1` 로 부르고 읽을 때 인코딩을 차례로 시도한다 |
+| bandit 이 시험 파일(`test_*.py`)까지 수천 건 센다 | `-x` 는 경로 fnmatch — 폴더 이름만 주면 `api/features/x/test_y.py` 가 안 빠진다. `*/tests/*` · `*/test_*.py` 꼴로 준다(기본값에 들어 있음) |
+| semgrep 0 인데 errors 에 Timeout 이 있다 | 큰 파일에서 규칙별 시간 제한(기본 5초)에 걸려 **그 파일은 덜 본 것**. 그 파일들만 `--timeout 0` 으로 다시 돌려 0 · 오류 0 을 확인하고 결과서에 적는다 |
+| 결과 파일에 이 PC 경로 · 계정 이름이 들어 있다 | bandit · semgrep · sarif 의 경로를 상대 경로로 바꾼 뒤 넘긴다(JSON 이 깨지지 않게 바꾼 뒤 다시 파싱) |
 
 ## 이미지 안의 숨은 꾸러미
 
