@@ -1,0 +1,6 @@
+interface:
+  display_name: "보안 취약점 점검 · 조치 · SBOM"
+  short_description: "소스 자체 점검(행안부 47) · 이미지 취약점 조치(전 → 후) · CycloneDX/SPDX SBOM · 결과서 · 확약서"
+  default_prompt: "$security-sbom 로 이 제품의 소스 자체 점검과 이미지 취약점 조치를 하고 SBOM 을 뽑아줘. 먼저 대상 판 · 이미지 목록 · 0건의 범위를 보여 줘."
+policy:
+  allow_implicit_invocation: true
