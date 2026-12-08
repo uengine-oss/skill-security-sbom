@@ -77,8 +77,25 @@ push · Release · 레지스트리 올리기 · 이미지 덮어쓰기 · 메일
 - `자체-점검-결과서.md` — 개요(제품 · 커밋 · 일자 · 도구 · 범위) · 기준표 · 전 → 후 · 조치 내역 · 회귀 · 오픈소스 · 확약.
 - `발현-조건.md` — 고친 판이 없어 남긴 꾸러미마다: CVE · 취약한 기능 · 이 제품에서 닿는가(근거) · 막는 장치 · 고친 판 나오면 할 일.
   추측으로 "영향 없음" 이라고 쓰지 않는다.
-- `확약서.md` — 판 이름 · 지문 · 점검일 · 범위. 서명 · 회사명은 비워 두고 사람이 채운다.
+- `확약서.md` — 판 이름 · 지문 · 점검일 · 범위. 회사명은 채우고 날짜 · 담당(날인)은 비워 사람이 채운다.
 - 숫자는 **잰 날 기준**이라고 반드시 적는다("0 은 오늘 잰 범위에서 0").
+- **말투**: 개조식 `~했음 · ~함 · ~임 · ~음`. `~했다 · ~한다` 로 끝내지 않는다. 확약 문장 하나만 `~합니다`.
+  내기 전에 `python scripts/report/tone.py <파일…>` 로 남은 `~다` 를 찾고, 맞으면 `--apply`(바뀐 것은 눈으로 한 번 더 본다).
+
+### Word(.docx) 로 내기 (`scripts/report/`)
+
+제출 서류는 Word 로 낸다. 머리글에 **회사 로고 · 회사명**, 바닥글에 회사명 · 문서명 · 쪽(n / N)이 들어간다.
+
+1. `cd scripts/report && npm install` (docx 하나).
+2. `templates/보고서-예시.json` 을 작업 폴더로 복사해 채운다 — `company`(회사명) · `logo`(PNG/JPEG, 없으면 null) ·
+   `docs[]`(file · title · subtitle · info 표 · blocks). 블록 종류는 `build.js` 머리 주석(h1~h3 · p · bullets · numbered ·
+   table · note · pledge · sign). 문서가 길거나 표를 계산해 만들면 `lib.js` 를 직접 `require` 해 스크립트로 짠다
+   (`R.configure({company, logo})` → `R.T(...)` · `R.build(...)`).
+3. `node build.js <spec.json>` → docx. 회사명 · 로고는 사용자에게 받는다(지어내지 않는다).
+4. **눈으로 확인**: PDF 로 바꿔 쪽마다 본다 — Windows 는 Word COM(`Documents.Open` → `SaveAs(<pdf>, 17)`), 그 밖은
+   `soffice --headless --convert-to pdf`. 표 줄이 쪽 사이에서 쪼개지지 않는지, ':' 로 끝난 문단이 표와 떨어지지 않는지,
+   확약 문장과 서명란이 한 쪽에 있는지 본다(`lib.js` 가 cantSplit · keepNext 로 막지만 확인은 한다).
+5. 같은 내용의 md 도 근거 폴더에 둔다(차이 보기 · 검색용). 숫자는 docx 와 md 가 같아야 한다.
 
 ## 보고
 

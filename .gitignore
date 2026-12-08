@@ -10,3 +10,6 @@ semgrep.json
 .venv/
 .env
 .env.*
+node_modules/
+out-*/
+*.docx

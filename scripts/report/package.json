@@ -1,0 +1,8 @@
+{
+  "name": "secsbom-report",
+  "private": true,
+  "description": "자체 점검 결과서 · 발현 조건 · 확약서를 Word(.docx)로 만든다",
+  "main": "lib.js",
+  "scripts": { "build": "node build.js" },
+  "dependencies": { "docx": "^9.5.0" }
+}
