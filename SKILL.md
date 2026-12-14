@@ -97,6 +97,28 @@ push · Release · 레지스트리 올리기 · 이미지 덮어쓰기 · 메일
    확약 문장과 서명란이 한 쪽에 있는지 본다(`lib.js` 가 cantSplit · keepNext 로 막지만 확인은 한다).
 5. 같은 내용의 md 도 근거 폴더에 둔다(차이 보기 · 검색용). 숫자는 docx 와 md 가 같아야 한다.
 
+## 5. 동적 점검 · 모의해킹 (`scripts/dast/`)
+
+떠 있는 시스템을 밖에서 공격해 보는 점검 — 소스 · 의존성 점검이 못 잡는 **인가 · 업무 규칙 · 설정** 결함을 잡는다.
+고객 모의해킹은 사람이 요청을 바꿔 보는 수동 점검이므로 자동 스캔과 **사람 손 인가 시험**을 같이 한다.
+절차 · 자주 나오는 결함 패턴(P1~P8)과 조치: `references/dast.md` · 점검 항목표(34항목): `references/web-checklist.md`.
+
+```bash
+D=$S/scripts/dast
+bash $D/zap.sh baseline http://web:8080 $W/zap <compose 네트워크>                 # 웹 — 헤더 · 정보성 경고
+DAST_TOKEN_A=… bash $D/zap.sh api openapi.json http://api:8000 $W/zap <네트워크>   # API — 기본 안전 모드
+MSYS_NO_PATHCONV=1 DAST_TOKEN_A=… DAST_TOKEN_B=… python $D/authz_probe.py --base <URL> --openapi openapi.json \
+  --scope-header <범위 헤더> --scope <A 의 범위> --path-param <name=value> --protected <로그인 필요 GET> \
+  --redirect "<콜백 경로?x={url}>" --allowed-origin <허용 출처> --out $W/probe.md   # GET 만 보냄 · 의심 건이면 종료 코드 1
+```
+
+- **운영 · 고객 서버에 보내지 않는다** — 이 PC · 예행 환경(같은 판 · 같은 배치)만. 지우기 · 덮어쓰기 · 권한 바꾸기 시험은
+  **버려도 되는 시험 자원** 위에서만(결함이 있으면 실제로 지워진다).
+- 꼭 사람이 보는 곳: "가져오기 · 등록" 경로의 소유권(P1) · 범위 헤더 없는 요청(P2) · 콜백 닮은꼴(P3) · API 문서 노출(P4).
+- 예행 설정(개발용 로그인 · 인증 위임 끔)이 운영과 다를 수 있다 — 결함이 운영 배치에서도 성립하는지 따로 보고 위험도를 배치별로 적는다.
+- 고치면: 고친 파일만 얹은 시험 이미지로 재시험 → 새 시험이 **옛 코드에서 실패**하는지 → 같은 코드가 있는 모든 가지에.
+- 결과서 틀: `templates/동적-점검-결과서.md`(항목표 · 찾은 것마다 재현 · 원인 · 조치 · 재시험).
+
 ## 보고
 
 - 사람에게: 대상별 전 → 후 표, 남은 것과 그 까닭(not fixed · 앱이 씀), 커밋 · 태그 · 지문, 아직 안 한 것(수동 항목 · 설치 시험 · 메일).

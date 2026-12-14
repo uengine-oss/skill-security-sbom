@@ -6,7 +6,9 @@
 2. **취약점 조치** — 컨테이너 이미지 또는 소스 폴더를 docker scout 전 등급으로 재고, 꾸러미별로 "고친 판 있음 / not fixed" 를 가른 뒤, 고친 가장 작은 판으로 올리고 안 쓰는 꾸러미를 뺍니다. **같은 날 같은 DB 로 대상별 전 → 후 표**를 만듭니다.
 3. **SBOM** — 대상마다 CycloneDX 1.5 + SPDX, CycloneDX 공식 스키마 '정상' 이 되게 정리하고 검사, 색인 · 지문.
 
-그리고 결과서 · 조치 불가 건 발현 조건 · 확약서의 틀(`templates/`).
+4. **동적 점검(모의해킹)** — ZAP 자동 스캔 + 사용자 둘로 인가 시험(`scripts/dast/`), 자주 나오는 결함 패턴(가져오기 경로 소유권 · 범위 헤더 없는 프록시 · 콜백 닮은꼴 · API 문서 노출 · 보안 헤더 …)과 조치(`references/dast.md`), 34항목 점검표(`references/web-checklist.md`).
+
+그리고 결과서 · 조치 불가 건 발현 조건 · 확약서 · 동적 점검 결과서의 틀(`templates/`).
 
 지원: Python · JavaScript/TypeScript · Java/Kotlin · Go · C# · PHP · Ruby · C/C++ · Rust 등 semgrep 이 아는 언어, 서버 이미지 · 라이브러리 · 데스크톱 앱(이미지가 없으면 소스 폴더의 잠금 파일로 의존성을 잽니다).
 
