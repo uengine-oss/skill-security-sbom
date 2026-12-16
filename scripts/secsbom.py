@@ -147,6 +147,39 @@ def tool(name):
 
 
 # ── check · setup ─────────────────────────────────────────────────────────────
+HUB = ("https://index.docker.io/v1/", "index.docker.io", "docker.io", "registry-1.docker.io")
+
+
+def docker_hub_login():
+    """Docker Hub 에 로그인돼 있나 → (True · False · None(모름), 설명). 비밀 값은 읽지 않는다 —
+    config.json 의 키와 자격 증명 도우미의 서버 목록(`list` 는 서버 → 사용자 이름만 준다)만 본다.
+    docker scout 는 Docker 계정 로그인이 필요하다(docker login 또는 Docker Desktop 의 Sign in · CI 는 환경 변수)."""
+    if os.environ.get("DOCKER_SCOUT_HUB_USER") and os.environ.get("DOCKER_SCOUT_HUB_PASSWORD"):
+        return True, "환경 변수 DOCKER_SCOUT_HUB_USER · DOCKER_SCOUT_HUB_PASSWORD"
+    path = os.path.join(os.environ.get("DOCKER_CONFIG") or os.path.join(os.path.expanduser("~"), ".docker"), "config.json")
+    try:
+        cfg = json.load(io.open(path, encoding="utf-8"))
+    except (IOError, OSError, ValueError):
+        return False, "docker 설정 파일 없음(%s)" % path
+    auths = cfg.get("auths") or {}
+    if any(isinstance(auths.get(h), dict) and (auths[h].get("auth") or auths[h].get("identitytoken")) for h in HUB):
+        return True, "config.json"
+    helpers = [v for k, v in (cfg.get("credHelpers") or {}).items() if k in HUB]
+    store = helpers[0] if helpers else cfg.get("credsStore")
+    if not store:
+        return False, "자격 증명 없음"
+    exe = shutil.which("docker-credential-" + store)
+    if not exe:
+        return None, "자격 증명 도우미 docker-credential-%s 를 못 찾음" % store
+    try:
+        servers = json.loads(run([exe, "list"], timeout=30).stdout or "{}")
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        return None, "자격 증명 목록을 못 읽음(docker-credential-%s list)" % store
+    if any(h in servers for h in HUB):
+        return True, "자격 증명 저장소 %s" % store
+    return False, "자격 증명 저장소 %s 에 Docker Hub 없음" % store
+
+
 def cmd_check(_a):
     ok = True
     rows = []
@@ -155,6 +188,12 @@ def cmd_check(_a):
     s = run(["docker", "scout", "version"]) if shutil.which("docker") else None
     sv = re.search(r"v?(\d+\.\d+\.\d+)", (s.stdout + s.stderr) if s else "")
     rows.append(("docker scout", bool(sv), sv.group(1) if sv else "없음 — Docker Desktop 에 들어 있다 · docker login 필요"))
+    if shutil.which("docker"):
+        li, why = docker_hub_login()
+        rows.append(("docker 로그인(Docker Hub)", bool(li), why if li else (
+            "%s — %s" % ("확인 못 함" if li is None else "없음", why) +
+            " · 사람이 직접 `docker login` 또는 Docker Desktop 의 Sign in(CI: DOCKER_SCOUT_HUB_USER · DOCKER_SCOUT_HUB_PASSWORD)."
+            " 이미지 대상 measure · classify · sbom 에 필요 · 소스 폴더 · sast 는 필요 없음")))
     for n in ("bandit", "semgrep"):
         t = tool(n)
         v = run([t, "--version"]).stdout.strip().splitlines()[:1] if t else []

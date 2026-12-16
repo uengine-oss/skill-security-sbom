@@ -13,7 +13,7 @@ description: 어떤 프로젝트든 납품 · 배포 전 보안 점검 한 벌 �
 S=~/.claude/skills/security-sbom            # Codex 는 ~/.codex/skills/security-sbom
 X="python $S/scripts/secsbom.py"
 W=security/$(date +%F)                       # 작업 폴더
-$X check                                     # 먼저: 빠진 것만 보고한다(아무것도 바꾸지 않음)
+$X check                                     # 먼저: 빠진 것만 보고한다(아무것도 바꾸지 않음 · Docker Hub 로그인 여부 포함)
 $X setup                                     # bandit · semgrep · jsonschema 를 ~/.security-sbom/venv 에(고정 판)
 $X sast <저장소> --out $W/sast-<저장소>        # 언어를 보고 규칙 묶음을 고른다 → bandit.json · semgrep.json · SAST-요약.md
 $X measure <대상…> --out $W/before --label 조치전   # 치명/고/중/낮음(전 등급) → summary.json
@@ -27,6 +27,21 @@ $X validate <릴리스>/sbom                     # 공식 스키마 '정상' 이
 
 **대상**: `레지스트리/이름:태그`(기본) · `local://이름:태그`(이 PC 이미지 — Windows 는 tar 로 저장해 잰다) ·
 `sbom://<파일>.spdx.json`(예전에 뽑은 SBOM 을 **오늘 DB 로** 다시 잼) · `<폴더>`(이미지가 없는 프로젝트 — 잠금 파일로 언어 꾸러미만).
+
+**도구 역할** — CycloneDX · SPDX 는 SBOM 을 적는 **형식(표준)** 이고 도구가 아니다. 대상에 따라 재는 도구가 다르다.
+
+| 일 | 이미지 대상 | 소스 폴더 대상 |
+|---|---|---|
+| 취약점 건수(`measure` · `classify`) | docker scout(`quickview` · `cves`) | Trivy(공식 이미지 · 판 고정) |
+| SBOM 만들기(`sbom`) | docker scout(`sbom`) | syft(공식 이미지 · 판 고정) |
+| SBOM 형식 | CycloneDX 1.5 · SPDX 둘 다 | 같음 |
+| 형식 검사(`validate`) | CycloneDX 공식 JSON 스키마 + jsonschema | 같음 |
+| 소스 점검(`sast`) | — | semgrep(+ Python 은 bandit) |
+
+**Docker 로그인**: docker scout 는 **Docker 계정 로그인이 필요**하다 — `docker login` 또는 Docker Desktop 의 Sign in
+(Desktop 에 로그인돼 있으면 따로 안 해도 됨). `check` 가 로그인 여부를 본다(비밀 값은 읽지 않음). 로그인 · 비밀번호 · 토큰
+입력은 **사람이 직접** 한다. CI 는 환경 변수 `DOCKER_SCOUT_HUB_USER` · `DOCKER_SCOUT_HUB_PASSWORD`(개인 접근 토큰).
+소스 폴더 대상(Trivy · syft)과 `sast` 는 로그인 없이 되지만, 도구 이미지를 Docker Hub 에서 받으므로 익명 받기 한도에 걸리면 로그인한다.
 
 ## 0. 먼저 정할 것 · 사람에게 물을 것
 

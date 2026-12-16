@@ -24,9 +24,13 @@ git clone https://github.com/uengine-oss/skill-security-sbom.git ~/.codex/skills
 비공개 저장소라 GitHub 인증(`gh auth login` 등)이 필요합니다. 이미 있으면 그 폴더에서 `git pull`.
 
 ```sh
-python ~/.claude/skills/security-sbom/scripts/secsbom.py check   # 점검만 — 빠진 것을 보여 줌
+python ~/.claude/skills/security-sbom/scripts/secsbom.py check   # 점검만 — 빠진 것을 보여 줌(Docker Hub 로그인 여부 포함)
 python ~/.claude/skills/security-sbom/scripts/secsbom.py setup   # bandit · semgrep · jsonschema 를 전용 venv 에
 ```
+
+**처음 한 번: Docker 로그인.** docker scout(이미지 취약점 측정 · SBOM)는 Docker 계정 로그인이 필요합니다 — `docker login`
+또는 Docker Desktop 의 Sign in. CI 는 `DOCKER_SCOUT_HUB_USER` · `DOCKER_SCOUT_HUB_PASSWORD`(개인 접근 토큰). 소스 폴더만 잴 때
+(Trivy · syft)와 소스 점검(semgrep)은 로그인 없이 됩니다.
 
 | 무엇 | 판 | 어디 |
 |---|---|---|
