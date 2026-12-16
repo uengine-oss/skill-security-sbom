@@ -1,6 +1,8 @@
 """문장 끝 '~다' → 개조식 '~함 · ~임 · ~음'. 사용: python tone.py <파일…> [--apply]
 문장 끝 = 낱말 끝 '다' 뒤에 (공백 0개 이상) 문장 부호 · 괄호 · 따옴표 · 줄 끝이 오는 자리.
+건너뜀: 코드 블록(```) · 인라인 코드(`…`) 안 · 조사 '마다'(코일마다 · 날마다).
 """
+import bisect
 import re
 import sys
 sys.stdout.reconfigure(encoding="utf-8")
@@ -23,7 +25,26 @@ def set_jong(c, j):
     b = ord(c) - 0xAC00
     return chr(0xAC00 + b - b % 28 + j)
 
-END = re.compile(r'다(?=\s*(?:$|[.)\],·—→(|:;/"\'`*!?」』>\n\\]))')
+# 백틱은 끝 표시에서 뺀다 — 코드 밖의 '다' 뒤 백틱은 여는 백틱이라 문장이 이어진다("코일마다 `SELECT` 로").
+END = re.compile(r'다(?=\s*(?:$|[.)\],·—→(|:;/"\'*!?」』>\n\\]))')
+# 코드 블록 · 인라인 코드 — 안의 '다' 는 예시 · 명령이라 바꾸지 않는다("`~했다 · ~한다` 로 끝내지 않는다").
+CODE = re.compile(r'```.*?(?:```|\Z)|`[^`\n]*`', re.S)
+# '다' 로 끝나지만 서술어가 아닌 낱말 끝(조사)
+NOT_END = ('마다',)
+
+
+def code_spans(text):
+    starts, ends = [], []
+    for m in CODE.finditer(text):
+        starts.append(m.start())
+        ends.append(m.end())
+    return starts, ends
+
+
+def in_code(i, spans):
+    starts, ends = spans
+    k = bisect.bisect_right(starts, i) - 1
+    return k >= 0 and i < ends[k]
 
 def convert_word(w):
     """w = 낱말(마지막 글자 '다')"""
@@ -50,14 +71,17 @@ def convert_word(w):
 
 def run(text, log):
     out, last = [], 0
+    spans = code_spans(text)
     for m in END.finditer(text):
         i = m.start()
-        if i == 0 or not is_h(text[i - 1]):
+        if i == 0 or not is_h(text[i - 1]) or in_code(i, spans):
             continue
         k = i
         while k > 0 and is_h(text[k - 1]):
             k -= 1
         w = text[k:i + 1]
+        if w.endswith(NOT_END):
+            continue
         r = convert_word(w)
         if not r:
             continue

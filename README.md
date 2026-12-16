@@ -64,6 +64,7 @@ $X validate release/sbom
 | `scripts/secsbom.py` | check · setup · sast · measure · classify · compare · sbom · validate |
 | `references/mois-47.md` | 행안부 47개 항목 ↔ CWE ↔ bandit ↔ semgrep 규칙 수 |
 | `references/sast.md` | 흔한 잡힘과 고치는 법 · 예외 표시 자리 |
+| `references/manual-review.md` | 도구가 못 잡는 결함(경쟁조건 · 트랜잭션 · 자원 해제 · 상태 전이 · 실수 비교 · DDL 제약) 점검 목록과 찾는 명령 |
 | `references/image-fix.md` | 조치 순서 · 생태계별(uv · pip · npm · bun · Maven · Gradle · Go · cargo · .NET) 그 꾸러미만 올리기 · 빼도 되나 |
 | `references/pitfalls.md` | 실제로 겪은 실수와 해법 |
 | `references/sbom.md` | 두 형식 · 공식 스키마 정리 · 대조 |

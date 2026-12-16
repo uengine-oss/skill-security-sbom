@@ -17,6 +17,8 @@
     <폴더 경로> · fs://<폴더>         이미지가 없는 프로젝트 — 소스 폴더의 잠금 파일(uv.lock · package-lock.json ·
                                     pom.xml · go.sum …)로 언어 꾸러미만 잰다. 취약점은 Trivy, SBOM 은 syft
                                     (둘 다 공식 도커 이미지 · 판 고정 · 처음 한 번 받는다)
+                                    의존성 파일이 하나도 없으면 "잴 꾸러미 없음" 으로 적는다(0건으로 세지 않음) ·
+                                    있는데 도구가 0 을 내면 "못 읽음"(거짓 0 을 막는다)
 
 ⚠ 숫자는 **같은 날 · 같은 도구 · 같은 DB** 로 잰 것끼리만 비교한다. 취약점 DB 는 날마다 바뀐다.
 """
@@ -247,7 +249,9 @@ def cmd_sast(a):
         lines += ["semgrep 규칙별: " + " · ".join("%s %d" % kv for kv in sorted(srule.items(), key=lambda x: -x[1]))]
     nosec = bd.get("metrics", {}).get("_totals", {}).get("nosec", 0)
     lines += ["", "nosec 표시(사유를 단 예외): %s" % nosec,
-              "다음: 하나씩 열어 진짜/오탐을 가르고, 진짜는 고치고 오탐은 `# nosec <ID> # 사유` 로 남긴다(references/sast.md)."]
+              "다음: 하나씩 열어 진짜/오탐을 가르고, 진짜는 고치고 오탐은 `# nosec <ID> # 사유` 로 남긴다(references/sast.md).",
+              "그리고: 0 이어도 규칙이 없는 결함(검사 뒤 갱신 · 트랜잭션 · 자원 해제 · 상태 전이 · 실수 비교)은 "
+              "references/manual-review.md 로 사람이 본다 — 결과서에 도구 결과와 따로 적는다."]
     md = os.path.join(out, "SAST-요약.md")
     io.open(md, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     print("\n".join(l for l in lines[2:12] if l))
@@ -325,6 +329,35 @@ def dir_path(ref):
     return os.path.abspath(ref[5:] if ref.startswith("fs://") else ref)
 
 
+# 의존성 파일 — 하나도 없으면 외부 꾸러미를 안 쓰는 소스("잴 꾸러미 없음"), 있는데 도구가 0 을 내면 "못 읽음".
+# 둘을 가르지 않으면 JDK 표준만 쓰는 레거시 견본이 "못 읽음" 으로, 합계는 0C 0H 0M 0L 로 나왔다(2026-12-16 겪음).
+DEP_NAMES = {
+    "package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb",
+    "requirements.txt", "pyproject.toml", "poetry.lock", "uv.lock", "Pipfile", "Pipfile.lock", "setup.py", "setup.cfg",
+    "pom.xml", "build.gradle", "build.gradle.kts", "gradle.lockfile", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
+    "packages.config", "packages.lock.json", "Directory.Packages.props", "composer.json", "composer.lock",
+    "Gemfile", "Gemfile.lock", "conanfile.txt", "vcpkg.json", "Package.swift", "Package.resolved", "pubspec.lock", "mix.lock"}
+DEP_EXT = (".csproj", ".fsproj", ".vbproj", ".gemspec", ".jar", ".war", ".ear")
+DEP_RE = re.compile(r"^requirements.*\.txt$")
+NO_PKGS = "no-packages"     # quickview 가 돌려주는 표시 — 숫자 0 과 다르다
+NO_PKGS_NOTE = ("의존성 파일이 하나도 없음 → 외부 구성품 0(잴 것 없음 · '0건' 이 아님). "
+                "실행 환경(런타임 · DB 드라이버 · 프레임워크)은 이 목록에 없음 — 배포 판으로 따로 뽑아 잼")
+
+
+def dep_files(ref, limit=20):
+    """폴더 안의 의존성 파일(매니페스트 · 잠금 파일 · 묶인 jar 등) 상대 경로. 도구와 같은 폴더(DIR_SKIP)는 뺀다."""
+    root = dir_path(ref)
+    found = []
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in DIR_SKIP]
+        for f in files:
+            if f in DEP_NAMES or f.endswith(DEP_EXT) or DEP_RE.match(f):
+                found.append(os.path.relpath(os.path.join(d, f), root))
+                if len(found) >= limit:
+                    return found
+    return found
+
+
 def docker_on_dir(img, src, args, out=None, cache=None, timeout=3600):
     """폴더를 /src 로(읽기 전용) 붙여 도구 이미지를 돌린다. Git Bash 의 경로 바꾸기를 끈다(/src 가 C:/Program Files/Git/src 가 된다)."""
     cmd = ["docker", "run", "--rm", "-v", "%s:/src:ro" % src.replace("\\", "/")]
@@ -366,8 +399,13 @@ def quickview(ref):
         counts, targets = dir_counts(doc)
         txt = "Trivy %s · 잠금 파일 %d개\n%s\n" % (TRIVY_IMG, len(targets), "\n".join(targets))
         if not targets:
-            # 0 건이 아니라 "읽을 잠금 파일이 없다" — 숫자로 내면 거짓 0 이 된다
-            return None, txt + "잠금 파일을 하나도 못 찾았다(uv.lock · poetry.lock · requirements*.txt · package-lock.json · pom.xml · go.sum …)"
+            # 0 건이 아니다 — 숫자로 내면 거짓 0 이 된다. 의존성 파일이 아예 없는지 · 있는데 못 읽었는지 가른다.
+            deps = dep_files(ref)
+            if not deps:
+                return NO_PKGS, txt + NO_PKGS_NOTE + "\n"
+            return None, txt + ("의존성 파일 %d개가 있는데 Trivy 가 하나도 못 읽었다 — 0 이 아니라 못 잰 것"
+                                "(잠금 파일 없이 매니페스트만 있으면 잠금 파일을 만든 뒤 다시 잰다):\n  %s\n"
+                                % (len(deps), "\n  ".join(deps)))
         return counts, txt
     with Target(ref) as t:
         p = run(["docker", "scout", "quickview", t], timeout=3600)
@@ -387,19 +425,33 @@ def cmd_measure(a):
     summ = OrderedDict()
     summ["_meta"] = {"date": date.today().isoformat(), "tool": "docker scout quickview", "label": a.label or ""}
     bad = 0
+    none = 0
     for ref in a.images:
         counts, txt = quickview(ref)
         name = a.name_map.get(ref) if a.name_map else None
         name = name or short(ref)
         io.open(os.path.join(out, name + ".qv.txt"), "w", encoding="utf-8").write(txt)
+        # 못 잰 대상도 summary.json 에 남긴다 — 빠지면 합계 · compare 가 "0" 처럼 보인다
+        if counts == NO_PKGS:
+            summ[name] = {"ref": ref, "counts": None, "status": "잴 꾸러미 없음"}
+            print("%-28s 잴 꾸러미 없음 — 의존성 파일 0개, 0건이 아님(%s.qv.txt)" % (name, name))
+            none += 1
+            continue
         if counts is None:
+            summ[name] = {"ref": ref, "counts": None, "status": "못 읽음"}
             print("%-28s 못 읽음(%s.qv.txt)" % (name, name))
             bad += 1
             continue
         summ[name] = {"ref": ref, "counts": counts}
         print("%-28s %dC %dH %dM %dL" % ((name,) + tuple(counts)))
-    tot = [sum(v["counts"][i] for k, v in summ.items() if k != "_meta") for i in range(4)]
-    print("%-28s %dC %dH %dM %dL (합 %d)" % (("합계",) + tuple(tot) + (sum(tot),)))
+    measured = [v["counts"] for k, v in summ.items() if k != "_meta" and v.get("counts")]
+    tot = [sum(c[i] for c in measured) for i in range(4)]
+    if measured:
+        print("%-28s %dC %dH %dM %dL (합 %d · 잰 대상 %d개)" % (("합계",) + tuple(tot) + (sum(tot), len(measured))))
+    else:
+        print("%-28s 잰 대상 0개 — 숫자 없음" % "합계")
+    if none or bad:
+        print("  ⚠ 합계에 안 든 대상 — 잴 꾸러미 없음 %d · 못 읽음 %d. 이 대상들은 '0건' 으로 적지 않는다" % (none, bad))
     json.dump(summ, io.open(os.path.join(out, "summary.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     print("→", os.path.join(out, "summary.json"))
     return 1 if bad else 0
@@ -413,18 +465,19 @@ def cmd_compare(a):
     if b.get("_meta", {}).get("date") != f.get("_meta", {}).get("date"):
         print("⚠ 잰 날이 다르다(%s / %s) — 같은 날 다시 재서 비교한다" % (b["_meta"].get("date"), f["_meta"].get("date")))
     names = [k for k in b if k != "_meta"] + [k for k in f if k != "_meta" and k not in b]
-    print("| 이미지 | %s 치명/고/중/낮음 | %s 치명/고/중/낮음 | 전 → 후(합) |" % (bl, fl))
+    print("| 대상 | %s 치명/고/중/낮음 | %s 치명/고/중/낮음 | 전 → 후(합) |" % (bl, fl))
     print("|---|---|---|---:|")
     tb = [0] * 4
     tf = [0] * 4
+    # 못 잰 대상은 숫자 대신 까닭(잴 꾸러미 없음 · 못 읽음)을 적는다
+    fmt = lambda d: " / ".join(map(str, d["counts"])) if d.get("counts") else (d.get("status") or "—")
     for n in names:
-        cb = b.get(n, {}).get("counts")
-        cf = f.get(n, {}).get("counts")
+        db, df = b.get(n, {}), f.get(n, {})
+        cb, cf = db.get("counts"), df.get("counts")
         for i in range(4):
             tb[i] += (cb or [0] * 4)[i]
             tf[i] += (cf or [0] * 4)[i]
-        fmt = lambda c: " / ".join(map(str, c)) if c else "—"
-        print("| %s | %s | %s | %s → **%s** |" % (n, fmt(cb), fmt(cf), sum(cb) if cb else "—", sum(cf) if cf else "—"))
+        print("| %s | %s | %s | %s → **%s** |" % (n, fmt(db), fmt(df), sum(cb) if cb else "—", sum(cf) if cf else "—"))
     print("| **합계** | **%s** | **%s** | **%d → %d** |" % (" / ".join(map(str, tb)), " / ".join(map(str, tf)), sum(tb), sum(tf)))
     return 0
 
@@ -602,7 +655,9 @@ def sha256(path):
 
 
 def sbom_dir(ref, name, out):
-    """소스 폴더 → syft 로 CycloneDX 1.5 · SPDX. 구성품이 0 이면 실패로 낸다(잠금 파일을 못 읽은 것)."""
+    """소스 폴더 → syft 로 CycloneDX 1.5 · SPDX.
+    구성품 0 이면: 의존성 파일이 아예 없으면 note 를 달아 정상으로(외부 구성품 0 · 잴 것 없음),
+    있는데 0 이면 실패로 내고 0 짜리 파일은 지운다(거짓 0 SBOM 이 납품 폴더에 남지 않게)."""
     args = ["scan", "dir:/src", "-q",
             "-o", "cyclonedx-json@1.5=/out/%s.cdx.json" % name, "-o", "spdx-json=/out/%s.spdx.json" % name]
     for d in DIR_SKIP:
@@ -615,10 +670,19 @@ def sbom_dir(ref, name, out):
     doc = json.load(io.open(path, encoding="utf-8"))
     n = len(doc.get("components") or [])
     if not n:
-        print("%s 구성품 0 — 잠금 파일을 못 읽었다(uv.lock · poetry.lock · requirements*.txt · package-lock.json · pom.xml · go.sum …)" % name)
-        return None
+        deps = dep_files(ref)
+        if deps:
+            print("%s 구성품 0 — 의존성 파일 %d개가 있는데 syft 가 못 읽었다(0 이 아니라 못 뽑은 것): %s"
+                  % (name, len(deps), " · ".join(deps[:5])))
+            for ext in ("cdx.json", "spdx.json"):
+                p0 = os.path.join(out, "%s.%s" % (name, ext))
+                if os.path.exists(p0):
+                    os.remove(p0)
+            return None
     fixed = normalize_cyclonedx(doc)
     json.dump(doc, io.open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    if not n:
+        return {"cyclonedx": 0, "fixed": fixed, "note": NO_PKGS_NOTE}
     return {"cyclonedx": n, "fixed": fixed}
 
 
@@ -634,8 +698,13 @@ def cmd_sbom(a):
             if counts is None:
                 bad += 1
                 continue
+            if counts.get("note"):
+                rows.append((name, 0, counts.get("fixed", 0), None, counts["note"]))
+                print("%-28s 구성품 0 — 잴 꾸러미 없음(의존성 파일 0개 · 0건이 아님)" % name)
+                continue
             vul, _ = quickview(ref)
-            rows.append((name, counts.get("cyclonedx", 0), counts.get("fixed", 0), vul))
+            vul = None if vul == NO_PKGS else vul
+            rows.append((name, counts.get("cyclonedx", 0), counts.get("fixed", 0), vul, None))
             print("%-28s 구성품 %s · 스키마 맞춤 %s곳 · %s(syft · Trivy)" % (
                 name, counts.get("cyclonedx"), counts.get("fixed"), "%dC %dH %dM %dL" % tuple(vul) if vul else "취약점 못 셈"))
             continue
@@ -655,7 +724,7 @@ def cmd_sbom(a):
                     counts["fixed"] = fixed
                 counts[fmt] = len(doc.get(key) or [])
         vul, _ = quickview(ref)
-        rows.append((name, counts.get("cyclonedx", 0), counts.get("fixed", 0), vul))
+        rows.append((name, counts.get("cyclonedx", 0), counts.get("fixed", 0), vul, None))
         print("%-28s 구성품 %s · 스키마 맞춤 %s곳 · %s" % (name, counts.get("cyclonedx"), counts.get("fixed"),
                                                    "%dC %dH %dM %dL" % tuple(vul) if vul else "취약점 못 셈"))
     files = sorted(f for f in os.listdir(out) if f.endswith((".cdx.json", ".spdx.json")))
@@ -664,10 +733,15 @@ def cmd_sbom(a):
            % (date.today().isoformat(), SYFT_IMG),
            "- CycloneDX 는 공식 스키마에 맞게 정리했다(라이선스 id → name · 의존 중복 합침 — 내용은 그대로).",
            "- 취약점 수는 **뽑은 날 잰 값**이다. DB 는 날마다 바뀐다.", "",
-           "| 이미지 | 구성품 | 치명 | 고 | 중 | 낮음 |", "|---|---:|---:|---:|---:|---:|"]
-    for name, comp, _f, vul in rows:
-        v = vul or ["?"] * 4
+           "| 대상 | 구성품 | 치명 | 고 | 중 | 낮음 |", "|---|---:|---:|---:|---:|---:|"]
+    notes = []
+    for name, comp, _f, vul, note in rows:
+        v = ["—"] * 4 if note else (vul or ["?"] * 4)
         idx.append("| %s | %s | %s | %s | %s | %s |" % ((name, comp) + tuple(v)))
+        if note:
+            notes.append("- %s: %s" % (name, note))
+    if notes:
+        idx += [""] + notes
     io.open(os.path.join(out, "INDEX.md"), "w", encoding="utf-8").write("\n".join(idx) + "\n")
     with io.open(os.path.join(out, "SHA256SUMS"), "w", encoding="utf-8", newline="\n") as fh:
         for f in files + ["INDEX.md"]:
