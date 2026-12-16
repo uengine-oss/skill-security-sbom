@@ -270,9 +270,13 @@ def ver(t):
 class Target(object):
     """scout 에 줄 대상. local:// 은 Windows 에서 tar 로 저장해 archive:// 로 넘긴다."""
 
-    def __init__(self, ref):
+    def __init__(self, ref, direct=False):
         self.ref = ref
         self.tmp = None
+        # direct=True: Windows 에서도 tar 로 저장하지 않고 local:// 그대로 넘긴다.
+        # docker scout 1.24 의 `sbom --format cyclonedx|spdx` 는 archive://C:/… 를 이미지 이름으로
+        # 읽으려다 "could not parse reference" 로 빈 파일을 낸다(2026-12-16) — sbom 만 직접 넘긴다.
+        self.direct = direct
 
     def __enter__(self):
         r = self.ref
@@ -280,7 +284,7 @@ class Target(object):
             return r
         if r.startswith("local://") or r.startswith("image://"):
             img = r.split("://", 1)[1]
-            if os.name == "nt":
+            if os.name == "nt" and not self.direct:
                 self.tmp = tempfile.mkdtemp(prefix="secsbom-")
                 tar = os.path.join(self.tmp, "img.tar")
                 run(["docker", "save", "-o", tar, img], check=True)
@@ -635,7 +639,7 @@ def cmd_sbom(a):
             print("%-28s 구성품 %s · 스키마 맞춤 %s곳 · %s(syft · Trivy)" % (
                 name, counts.get("cyclonedx"), counts.get("fixed"), "%dC %dH %dM %dL" % tuple(vul) if vul else "취약점 못 셈"))
             continue
-        with Target(ref) as t:
+        with Target(ref, direct=True) as t:
             counts = {}
             for fmt, ext, key in (("cyclonedx", "cdx.json", "components"), ("spdx", "spdx.json", "packages")):
                 path = os.path.join(out, "%s.%s" % (name, ext))
